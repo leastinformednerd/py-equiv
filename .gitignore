@@ -1,1 +1,5 @@
 /target
+example.py
+example.pyc
+example.dot
+__pycache__/

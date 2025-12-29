@@ -13,6 +13,23 @@ use ordered_float::NotNan;
 
 use crate::language::{Place, Python, StringInner, analysis::PythonAnalysis};
 
+pub fn parse_from_region(region: &EvalledRegion) -> (Id, EGraph<Python, PythonAnalysis>) {
+    let mut graph = EGraph::default();
+    let id = parse_into_graph(region, &mut graph);
+    (id, graph)
+}
+
+pub fn parse_into_graph(region: &EvalledRegion, graph: &mut EGraph<Python, PythonAnalysis>) -> Id {
+    let mut found = HashMap::new();
+    let Some(PyObject::Code(first)) = region.first() else {
+        panic!(
+            "Expected the root of a region to be a code object, found {:?}",
+            region.first()
+        );
+    };
+    parse_const(region, first, graph, &mut found, PyObjectIndex(0))
+}
+
 fn parse_const(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
@@ -103,13 +120,10 @@ fn parse_expr(
     expr: &Expr,
 ) -> Id {
     match expr {
-        Expr::Constant(Constant::ByIndex(idx)) => parse_const(
-            region,
-            code_object,
-            graph,
-            found,
-            PyObjectIndex(*idx as usize),
-        ),
+        Expr::Constant(Constant::ByIndex(idx)) => {
+            let idx = code_object.code_object.nth_const(region, *idx as usize);
+            parse_const(region, code_object, graph, found, idx)
+        }
         Expr::Constant(Constant::SmallInt(n)) => graph.add(Python::SmallInt(*n as i64)),
         Expr::Constant(Constant::None) => graph.add(Python::None),
         Expr::Constant(Constant::Null) => graph.add(Python::Null),
