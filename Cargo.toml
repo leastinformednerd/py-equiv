@@ -1,0 +1,9 @@
+[package]
+name = "py-equiv"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+egg = "0.11.0"
+cpybc = { "path" = "../cpybc" }
+ordered-float = "5.1.0"
