@@ -231,11 +231,11 @@ fn parse_place(
     place: &CPyPlace,
 ) -> Id {
     let place = match place {
-        CPyPlace::Local(loc) => Place::Local((*loc, code_object.idx.0 as u32)),
+        CPyPlace::Local(loc) => Place::Local(*loc),
         CPyPlace::Global(loc) => Place::Global(Symbol::new(
             code_object.code_object.nth_global(region, *loc as usize),
         )),
-        CPyPlace::Cell(loc) => Place::Cell((*loc, code_object.idx.0 as u32)),
+        CPyPlace::Cell(loc) => Place::Cell(*loc),
     };
 
     graph.add(Python::Place(place))
@@ -280,9 +280,13 @@ fn parse_block(
 ) -> Id {
     let Block { body, control_flow } = &code_object.out_blocks[&block];
     let control_flow = match control_flow {
-        ControlFlow::Unconditional(target) => {
-            Python::Jump(parse_block(region, code_object, graph, found, *target))
-        }
+        ControlFlow::Unconditional(target) => Some(Python::Jump(parse_block(
+            region,
+            code_object,
+            graph,
+            found,
+            *target,
+        ))),
         ControlFlow::CondtionalJump {
             if_true,
             if_false,
@@ -291,17 +295,19 @@ fn parse_block(
             let if_true = parse_block(region, code_object, graph, found, *if_true);
             let if_false = parse_block(region, code_object, graph, found, *if_false);
             let expr = parse_expr(region, code_object, graph, found, expr);
-            Python::If([expr, if_true, if_false])
+            Some(Python::If([expr, if_true, if_false]))
         }
-        ControlFlow::Terminates => Python::Null,
+        ControlFlow::Terminates => None,
     };
-    let control_flow = graph.add(control_flow);
-    let mut v = Vec::with_capacity(1 + body.len());
+    let control_flow = control_flow.map(|control_flow| graph.add(control_flow));
+    let mut v = Vec::with_capacity(control_flow.is_some() as usize + body.len());
     for statement in body {
         let statement = parse_statement(region, code_object, graph, found, statement);
         v.push(statement);
     }
-    v.push(control_flow);
+    if let Some(control_flow) = control_flow {
+        v.push(control_flow);
+    }
 
     let id = graph.add(Python::Block(v));
     found.insert(block, id);

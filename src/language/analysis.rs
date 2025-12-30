@@ -27,9 +27,9 @@ pub(crate) enum EffectTag {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Effect {
     IO,
-    WritesGlobal,
-    ReadsGlobal,
-    LocalVar(Id),
+    // Probably worth tracking reads and writes at some point, but this is
+    // sufficient for the rewrites that I use
+    TouchesVar(Id),
     ControlFlow,
 }
 
@@ -39,10 +39,16 @@ impl BitOr for EffectTag {
     fn bitor(self, rhs: Self) -> Self::Output {
         match (self, rhs) {
             (EffectTag::Effectless, other) | (other, EffectTag::Effectless) => other,
-            (EffectTag::EffectfulAll, _) | (_, EffectTag::EffectfulAll) => EffectTag::EffectfulAll,
+            (EffectTag::EffectlessUpToDunderAll, other)
+            | (other, EffectTag::EffectlessUpToDunderAll)
+                if get_assume_no_dunder_effects() =>
+            {
+                other
+            }
             (EffectTag::EffectlessUpToDunderAll, _) | (_, EffectTag::EffectlessUpToDunderAll) => {
                 EffectTag::EffectlessUpToDunderAll
             }
+            (EffectTag::EffectfulAll, _) | (_, EffectTag::EffectfulAll) => EffectTag::EffectfulAll,
             (EffectTag::Effects(lhs), EffectTag::Effects(rhs)) => {
                 EffectTag::Effects(lhs.into_iter().chain(rhs.into_iter()).collect())
             }
@@ -232,16 +238,59 @@ impl Analysis<Python> for PythonAnalysisRoot {
     }
 
     fn modify(egraph: &mut EGraph<Python, Self>, id: Id) {
-        let PythonAnalysis {
-            as_const: Some(as_const),
-            effect_tag: _,
-        } = &egraph[id].data
-        else {
+        if do_const_prop(egraph, id) {
             return;
-        };
-        let as_const = egraph.add(as_const.clone());
-        egraph.union(id, as_const);
-        egraph[id].nodes.retain(|n| n.is_leaf());
+        }
+        do_block_reordering(egraph, id)
+    }
+}
+
+fn do_const_prop(egraph: &mut EGraph<Python, PythonAnalysisRoot>, id: Id) -> bool {
+    let PythonAnalysis {
+        as_const: Some(as_const),
+        effect_tag: _,
+    } = &egraph[id].data
+    else {
+        return false;
+    };
+    let as_const = egraph.add(as_const.clone());
+    egraph.union(id, as_const);
+    egraph[id].nodes.retain(|n| n.is_leaf());
+    return true;
+}
+
+fn do_block_reordering(egraph: &mut EGraph<Python, PythonAnalysisRoot>, id: Id) {
+    fn reorder(
+        egraph: &EGraph<Python, PythonAnalysisRoot>,
+        block: &[Id],
+        equivalents: &mut Vec<Python>,
+    ) {
+        for first_idx in 0..block.len() - 1 {
+            let first_tag = &egraph[block[first_idx]].data.effect_tag;
+            let second_tag = &egraph[block[first_idx + 1]].data.effect_tag;
+            if !first_tag.contains_control_flow()
+                && !second_tag.contains_control_flow()
+                && !first_tag.intersects(second_tag)
+            {
+                let mut equivalent: Vec<Id> = block.into();
+                let [r, l] = equivalent
+                    .get_disjoint_mut([first_idx, first_idx + 1])
+                    .expect("Equivalents should have first_idx and first_idx + 1 in it");
+                std::mem::swap(r, l);
+                equivalents.push(Python::Block(equivalent))
+            }
+        }
+    }
+    let mut v = Vec::new();
+    for node in egraph[id].nodes.iter() {
+        match node {
+            Python::Block(block) => reorder(egraph, &block, &mut v),
+            _ => return,
+        }
+    }
+    for node in v {
+        let new = egraph.add(node);
+        egraph.union_trusted(new, id, "Rearranged mutually pure statements");
     }
 }
 
@@ -264,8 +313,7 @@ fn effect_from_enode(egraph: &mut EGraph<Python, PythonAnalysisRoot>, enode: &Py
         Python::Set(_) => EffectTag::Effectless,
         Python::FrozenSet(_) => EffectTag::Effectless,
         Python::Load(place) => match egraph[*place].leaves().next() {
-            Some(Python::Place(Place::Global(_))) => EffectTag::SingleEffect(Effect::ReadsGlobal),
-            Some(Python::Place(_)) => EffectTag::SingleEffect(Effect::LocalVar(*place)),
+            Some(Python::Place(_)) => EffectTag::SingleEffect(Effect::TouchesVar(*place)),
             _ => EffectTag::EffectlessUpToDunderAll,
         },
         Python::Negative(_) => EffectTag::EffectlessUpToDunderAll,
@@ -311,7 +359,13 @@ fn effect_from_enode(egraph: &mut EGraph<Python, PythonAnalysisRoot>, enode: &Py
         Python::ToAsyncIter(_) => EffectTag::EffectlessUpToDunderAll,
         Python::MakeFunction(_) => EffectTag::Effectless,
         Python::Call(ids) => effects_for_call(ids.as_slice(), egraph),
-        Python::Store(_) => EffectTag::EffectlessUpToDunderAll,
+        Python::Store([expr, place]) => {
+            egraph[*expr].data.effect_tag.clone()
+                | match egraph[*place].leaves().next() {
+                    Some(Python::Place(_)) => EffectTag::SingleEffect(Effect::TouchesVar(*place)),
+                    _ => EffectTag::EffectlessUpToDunderAll,
+                }
+        }
         Python::Return(_) => EffectTag::SingleEffect(Effect::ControlFlow),
         Python::If(_) => EffectTag::SingleEffect(Effect::ControlFlow),
         Python::Jump(block) => egraph[*block].data.effect_tag.clone(),
@@ -324,11 +378,7 @@ fn effect_from_enode(egraph: &mut EGraph<Python, PythonAnalysisRoot>, enode: &Py
 
 fn effect_for(id: Id, graph: &EGraph<Python, PythonAnalysisRoot>) -> EffectTag {
     match graph[id].leaves().next() {
-        Some(Python::Place(Place::Global(_))) => {
-            EffectTag::SingleEffect(Effect::WritesGlobal)
-                | EffectTag::SingleEffect(Effect::WritesGlobal)
-        }
-        Some(_) => EffectTag::SingleEffect(Effect::LocalVar(id)),
+        Some(_) => EffectTag::SingleEffect(Effect::TouchesVar(id)),
         // I think this is impossible but good to be safe
         None => EffectTag::EffectfulAll,
     }
@@ -350,6 +400,7 @@ fn effects_for_call(ids: &[Id], egraph: &EGraph<Python, PythonAnalysisRoot>) -> 
 }
 
 fn effects_for_func(id: Id, egraph: &EGraph<Python, PythonAnalysisRoot>) -> EffectTag {
+    println!("Getting effects for: {:?}", egraph.id_to_expr(id));
     if !get_assume_builtins_not_overriden() {
         // If any builtins are overwritten then we can't do any useful analysis
         return EffectTag::EffectfulAll;
@@ -358,12 +409,14 @@ fn effects_for_func(id: Id, egraph: &EGraph<Python, PythonAnalysisRoot>) -> Effe
         let Python::Load(option) = option else {
             continue;
         };
+        let base = &egraph[id].data.effect_tag;
+        println!("base = {base:?}");
         for option in egraph[*option].leaves() {
             match option {
                 Python::Place(Place::Global(s))
                     if s.as_str() == "print" || s.as_str() == "input" =>
                 {
-                    return EffectTag::SingleEffect(Effect::IO);
+                    return EffectTag::SingleEffect(Effect::IO) | base.clone();
                 }
                 _ => continue,
             }

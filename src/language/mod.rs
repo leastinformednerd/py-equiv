@@ -223,8 +223,8 @@ define_language! {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Place {
     Global(Symbol),
-    Local((u32, u32)),
-    Cell((u32, u32)),
+    Local(u32),
+    Cell(u32),
 }
 
 impl FromStr for Place {
@@ -241,8 +241,8 @@ impl FromStr for Place {
             return Err(());
         };
         Ok(match tag {
-            "local" => Self::Local((loc, u32::MAX)),
-            "cell" => Self::Cell((loc, u32::MAX)),
+            "local" => Self::Local(loc),
+            "cell" => Self::Cell(loc),
             _ => return Err(()),
         })
     }
@@ -442,7 +442,7 @@ mod tests {
                 &expr[root]
             )
         };
-        assert_eq!(&expr[*place], &Python::Place(Place::Local((0, u32::MAX))));
+        assert_eq!(&expr[*place], &Python::Place(Place::Local(0)));
     }
 
     #[test]
@@ -491,7 +491,7 @@ mod tests {
                 &expr[*fn_id]
             );
         };
-        assert_eq!(&expr[*place], &Python::Place(Place::Local((0, u32::MAX))));
+        assert_eq!(&expr[*place], &Python::Place(Place::Local(0)));
     }
 
     #[test]
@@ -511,7 +511,7 @@ mod tests {
                 &expr[*f]
             );
         };
-        assert_eq!(&expr[*place], &Python::Place(Place::Local((0, u32::MAX))));
+        assert_eq!(&expr[*place], &Python::Place(Place::Local(0)));
         if &expr[*r] != &Python::Null {
             panic!(
                 "Expected the receiver in {s} to be a null, found {:#?}",
@@ -531,7 +531,7 @@ mod tests {
         let [exp, place] = v.as_slice() else {
             panic!("Expected there to be 2 children in {s}, found {v:#?}");
         };
-        assert_eq!(&expr[*place], &Python::Place(Place::Local((0, u32::MAX))));
+        assert_eq!(&expr[*place], &Python::Place(Place::Local(0)));
         if &expr[*exp] != &Python::None {
             panic!(
                 "Expected the receiver in {s} to be a null, found {:#?}",

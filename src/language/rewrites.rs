@@ -16,6 +16,7 @@ pub fn rewrites() -> Vec<Rewrite<Python, PythonAnalysisRoot>> {
         rewrite!("mul-assoc-r"; "(* ?a (* ?b ?c))" => "(* (* ?a ?b) ?c))" if can_mul_assoc("?a", "?b", "?c")),
         // TODO: write rules for other arithmetic operations and axioms
         rewrite!("bool-call-eq-coerce"; "(bool ?a)" => "(call global@bool null ?a)" if can_assume_no_builtin_overrides()),
+        rewrite!("if-to-equal-blocks"; "(if ?a ?b ?b)" => "(block ?a ?b)"),
     ]
 }
 
@@ -147,34 +148,5 @@ fn can_commute(
             ) => true,
             _ => false,
         }
-    }
-}
-
-/// can_reorder(a b) is true iff the intersection of effects(a) with effects(b)
-/// this means that:
-/// - if a does I/O then b can't and vice versa
-/// - the set of variables that a loads or stores to is disjoint with the set that
-/// b loads or stores to
-fn can_reorder(
-    a: &'static str,
-    b: &'static str,
-) -> impl Fn(&mut EGraph<Python, PythonAnalysisRoot>, Id, &Subst) -> bool {
-    |graph, _, subst| {
-        let a = subst[a.parse().unwrap()];
-        let tag_a = &graph[a].data.effect_tag;
-        if tag_a.contains_control_flow() {
-            println!("In can_reorder: {tag_a:#?}; res=false",);
-            return false;
-        }
-        let b = subst[b.parse().unwrap()];
-        let tag_b = &graph[b].data.effect_tag;
-        if tag_b.contains_control_flow() {
-            println!("In can_reorder: {tag_a:#?} =? {tag_b:#?}; res=false",);
-            return false;
-        }
-        let res = !tag_a.intersects(&tag_b);
-        println!("In can_reorder: {tag_a:#?} =? {tag_b:#?}; res={res}",);
-
-        return res;
     }
 }
