@@ -1,10 +1,21 @@
-use std::{fmt::Display, str::FromStr};
+use std::{fmt::Display, str::FromStr, sync::OnceLock};
 
 use egg::{Id, Symbol, define_language};
 use ordered_float::NotNan;
 
-mod analysis;
+pub mod analysis;
 pub mod parse;
+pub mod rewrites;
+
+static ASSUME_OP_AXIOMS: OnceLock<bool> = OnceLock::new();
+static ASSUME_BUILTINS_NOT_OVERRIDDEN: OnceLock<bool> = OnceLock::new();
+static ASSUME_NO_DUNDER_EFFECTS: OnceLock<bool> = OnceLock::new();
+
+pub fn init_assumptions(op_axioms: bool, builtins_not_overridden: bool, no_dunder_effects: bool) {
+    ASSUME_OP_AXIOMS.get_or_init(|| op_axioms);
+    ASSUME_BUILTINS_NOT_OVERRIDDEN.get_or_init(|| builtins_not_overridden);
+    ASSUME_NO_DUNDER_EFFECTS.get_or_init(|| no_dunder_effects);
+}
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone)]
 pub struct FloatInner(pub NotNan<f64>);
@@ -245,6 +256,18 @@ impl Display for Place {
             Place::Cell(n) => write!(f, "(cell {n:?})"),
         }
     }
+}
+
+fn get_assume_op_axioms() -> bool {
+    *ASSUME_OP_AXIOMS.get_or_init(|| false)
+}
+
+fn get_assume_builtins_not_overriden() -> bool {
+    *ASSUME_BUILTINS_NOT_OVERRIDDEN.get_or_init(|| false)
+}
+
+fn get_assume_no_dunder_effects() -> bool {
+    *ASSUME_NO_DUNDER_EFFECTS.get_or_init(|| false)
 }
 
 // TODO: write expected failure tests

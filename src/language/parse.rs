@@ -11,15 +11,18 @@ use cpybc::{
 use egg::{EGraph, Id, Symbol};
 use ordered_float::NotNan;
 
-use crate::language::{Place, Python, StringInner, analysis::PythonAnalysis};
+use crate::language::{Place, Python, StringInner, analysis::PythonAnalysisRoot};
 
-pub fn parse_from_region(region: &EvalledRegion) -> (Id, EGraph<Python, PythonAnalysis>) {
-    let mut graph = EGraph::default();
+pub fn parse_from_region(region: &EvalledRegion) -> (Id, EGraph<Python, PythonAnalysisRoot>) {
+    let mut graph = EGraph::default().with_explanations_enabled();
     let id = parse_into_graph(region, &mut graph);
     (id, graph)
 }
 
-pub fn parse_into_graph(region: &EvalledRegion, graph: &mut EGraph<Python, PythonAnalysis>) -> Id {
+pub fn parse_into_graph(
+    region: &EvalledRegion,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
+) -> Id {
     let mut found = HashMap::new();
     let Some(PyObject::Code(first)) = region.first() else {
         panic!(
@@ -33,7 +36,7 @@ pub fn parse_into_graph(region: &EvalledRegion, graph: &mut EGraph<Python, Pytho
 fn parse_const(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
-    graph: &mut EGraph<Python, PythonAnalysis>,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
     found: &mut HashMap<u32, Id>,
     expr: PyObjectIndex,
 ) -> Id {
@@ -115,7 +118,7 @@ fn parse_const(
 fn parse_expr(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
-    graph: &mut EGraph<Python, PythonAnalysis>,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
     found: &mut HashMap<u32, Id>,
     expr: &Expr,
 ) -> Id {
@@ -224,7 +227,7 @@ fn parse_expr(
 fn parse_place(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
-    graph: &mut EGraph<Python, PythonAnalysis>,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
     place: &CPyPlace,
 ) -> Id {
     let place = match place {
@@ -241,7 +244,7 @@ fn parse_place(
 fn parse_statement(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
-    graph: &mut EGraph<Python, PythonAnalysis>,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
     found: &mut HashMap<u32, Id>,
     statement: &Statement,
 ) -> Id {
@@ -271,7 +274,7 @@ fn parse_statement(
 fn parse_block(
     region: &EvalledRegion,
     code_object: &EvalledCodeObject,
-    graph: &mut EGraph<Python, PythonAnalysis>,
+    graph: &mut EGraph<Python, PythonAnalysisRoot>,
     found: &mut HashMap<u32, Id>,
     block: u32,
 ) -> Id {
