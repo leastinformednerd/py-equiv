@@ -1,0 +1,1 @@
+This is a program to check if python bytecode objects are equivalent. Right now it mostly does some basic arithmetic syntactic rewrites, some constant folding, and does some side effect tracking. The side effect tracking allows some amount of reasoning about statements, which is not possible to do purely syntactically
