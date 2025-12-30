@@ -126,6 +126,18 @@ impl EffectTag {
             _ => false,
         }
     }
+
+    pub(crate) fn contains_visible_effect(&self) -> bool {
+        match self {
+            EffectTag::SingleEffect(Effect::IO | Effect::ControlFlow) => true,
+            EffectTag::Effects(effects) => {
+                effects.contains(&Effect::ControlFlow) | effects.contains(&Effect::IO)
+            }
+            EffectTag::EffectfulAll => true,
+            EffectTag::EffectlessUpToDunderAll => !get_assume_no_dunder_effects(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Default)]

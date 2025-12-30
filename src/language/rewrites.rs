@@ -17,6 +17,8 @@ pub fn rewrites() -> Vec<Rewrite<Python, PythonAnalysisRoot>> {
         // TODO: write rules for other arithmetic operations and axioms
         rewrite!("bool-call-eq-coerce"; "(bool ?a)" => "(call global@bool null ?a)" if can_assume_no_builtin_overrides()),
         rewrite!("if-to-equal-blocks"; "(if ?a ?b ?b)" => "(block ?a ?b)"),
+        rewrite!("if-to-equal-blocks-no-visible-effect-cond"; "(if ?a ?b ?b)" => "?b" if no_visible_effects("?a")),
+        rewrite!("block-empty"; "(block ?a)" => "?a"),
     ]
 }
 
@@ -149,4 +151,11 @@ fn can_commute(
             _ => false,
         }
     }
+}
+
+fn no_visible_effects(
+    lhs: &'static str,
+) -> impl Fn(&mut EGraph<Python, PythonAnalysisRoot>, Id, &Subst) -> bool {
+    let lhs = lhs.parse().unwrap();
+    move |egraph, _, subst| !egraph[subst[lhs]].data.effect_tag.contains_visible_effect()
 }
