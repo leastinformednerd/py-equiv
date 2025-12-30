@@ -33,7 +33,6 @@ fn main() {
         .run(rewrites().as_slice());
 
     runner.egraph.dot().to_dot("example.dot").unwrap();
-    println!("{:#?}", runner.egraph);
     assert_eq!(
         runner
             .egraph

@@ -400,7 +400,6 @@ fn effects_for_call(ids: &[Id], egraph: &EGraph<Python, PythonAnalysisRoot>) -> 
 }
 
 fn effects_for_func(id: Id, egraph: &EGraph<Python, PythonAnalysisRoot>) -> EffectTag {
-    println!("Getting effects for: {:?}", egraph.id_to_expr(id));
     if !get_assume_builtins_not_overriden() {
         // If any builtins are overwritten then we can't do any useful analysis
         return EffectTag::EffectfulAll;
@@ -410,7 +409,6 @@ fn effects_for_func(id: Id, egraph: &EGraph<Python, PythonAnalysisRoot>) -> Effe
             continue;
         };
         let base = &egraph[id].data.effect_tag;
-        println!("base = {base:?}");
         for option in egraph[*option].leaves() {
             match option {
                 Python::Place(Place::Global(s))
